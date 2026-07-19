@@ -1,0 +1,3 @@
+[submodule "core/ares"]
+	path = core/ares
+	url = https://github.com/Learnit2gether/ares.git
