@@ -24,3 +24,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "keepli"
 include(":app")
+include(":core:ares")
+
+project(":core:ares").projectDir = file("core/ares")
