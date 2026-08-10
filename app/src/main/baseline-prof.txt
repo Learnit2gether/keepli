@@ -1,0 +1,3 @@
+HSPLcom/keepli/android/KeepliApplication;->onCreate()V
+HSPLcom/keepli/android/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/keepli/android/ui/KeepliViewModel;-><init>(Lcom/keepli/android/domain/usecase/GetKvItemsUseCase;Lcom/keepli/android/domain/usecase/AddKvItemUseCase;Lcom/keepli/android/domain/usecase/EditKvItemUseCase;Lcom/keepli/android/domain/usecase/DeleteKvItemUseCase;Lcom/keepli/android/domain/usecase/MoveCategoryUseCase;Lcom/keepli/android/domain/usecase/GetCategoriesUseCase;Lcom/keepli/android/domain/usecase/AddCategoryUseCase;)V
