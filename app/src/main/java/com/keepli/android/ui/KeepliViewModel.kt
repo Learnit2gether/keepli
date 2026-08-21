@@ -2,15 +2,20 @@ package com.keepli.android.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.keepli.android.data.security.SecurityManager
 import com.keepli.android.domain.model.Category
 import com.keepli.android.domain.model.KvItem
 import com.keepli.android.domain.usecase.AddCategoryUseCase
 import com.keepli.android.domain.usecase.AddKvItemUseCase
+import com.keepli.android.domain.usecase.DeleteCategoryUseCase
 import com.keepli.android.domain.usecase.DeleteKvItemUseCase
 import com.keepli.android.domain.usecase.EditKvItemUseCase
 import com.keepli.android.domain.usecase.GetCategoriesUseCase
 import com.keepli.android.domain.usecase.GetKvItemsUseCase
 import com.keepli.android.domain.usecase.MoveCategoryUseCase
+import com.keepli.android.domain.usecase.RecordCategoryAccessUseCase
+import com.keepli.android.domain.usecase.ToggleCategoryFavouriteUseCase
+import com.keepli.android.ui.mvi.AuthState
 import com.keepli.android.ui.mvi.KeepliIntent
 import com.keepli.android.ui.mvi.KeepliSideEffect
 import com.keepli.android.ui.mvi.KeepliUiState
@@ -36,8 +41,20 @@ class KeepliViewModel @Inject constructor(
     private val deleteKvItemUseCase: DeleteKvItemUseCase,
     private val moveCategoryUseCase: MoveCategoryUseCase,
     private val getCategoriesUseCase: GetCategoriesUseCase,
-    private val addCategoryUseCase: AddCategoryUseCase
+    private val addCategoryUseCase: AddCategoryUseCase,
+    private val deleteCategoryUseCase: DeleteCategoryUseCase,
+    private val toggleCategoryFavouriteUseCase: ToggleCategoryFavouriteUseCase,
+    private val recordCategoryAccessUseCase: RecordCategoryAccessUseCase,
+    private val securityManager: SecurityManager
 ) : ViewModel() {
+
+    private val _authState = MutableStateFlow(
+        if (securityManager.isMpinSet()) AuthState.LOCKED else AuthState.SETUP
+    )
+    private val _remainingAttempts = MutableStateFlow(securityManager.getRemainingAttempts())
+    private val _authErrorMessage = MutableStateFlow<String?>(null)
+    private val _isFilterSheetOpen = MutableStateFlow(false)
+    private val _isSecuritySettingsOpen = MutableStateFlow(false)
 
     private val _selectedCategory = MutableStateFlow("All")
     private val _searchQuery = MutableStateFlow("")
@@ -61,26 +78,146 @@ class KeepliViewModel @Inject constructor(
         _selectedCategory,
         _searchQuery,
         _isDarkMode,
-        _revealedItemIds
-    ) { flows ->
+        _revealedItemIds,
+        _authState,
+        _remainingAttempts,
+        _authErrorMessage,
+        _isFilterSheetOpen,
+        _isSecuritySettingsOpen
+    ) { args ->
+        val items = args[0] as List<KvItem>
+        val categories = args[1] as List<Category>
+        val selectedCategory = args[2] as String
+        val searchQuery = args[3] as String
+        val isDarkMode = args[4] as Boolean
+        val revealedItemIds = args[5] as Set<String>
+        val authState = args[6] as AuthState
+        val remainingAttempts = args[7] as Int
+        val authErrorMessage = args[8] as String?
+        val isFilterSheetOpen = args[9] as Boolean
+        val isSecuritySettingsOpen = args[10] as Boolean
+
+        val favouriteCategories = categories.filter { it.isFavourite }.sortedBy { it.name }
+        val recentCategories = categories
+            .filter { !it.isFavourite }
+            .sortedByDescending { it.lastAccessedAt }
+            .take(4)
+            .sortedBy { it.name } // Stable positioning
+
         KeepliUiState(
-            items = flows[0] as List<KvItem>,
-            categories = flows[1] as List<Category>,
-            selectedCategory = flows[2] as String,
-            searchQuery = flows[3] as String,
-            isDarkMode = flows[4] as Boolean,
-            revealedItemIds = flows[5] as Set<String>,
+            authState = authState,
+            remainingAttempts = remainingAttempts,
+            authErrorMessage = authErrorMessage,
+            isBiometricEnabled = securityManager.isBiometricEnabled(),
+            isFilterSheetOpen = isFilterSheetOpen,
+            isSecuritySettingsOpen = isSecuritySettingsOpen,
+            items = items,
+            categories = categories,
+            favouriteCategories = favouriteCategories,
+            recentCategories = recentCategories,
+            selectedCategory = selectedCategory,
+            searchQuery = searchQuery,
+            isDarkMode = isDarkMode,
+            revealedItemIds = revealedItemIds,
             isLoading = false
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = KeepliUiState()
+        initialValue = KeepliUiState(
+            authState = if (securityManager.isMpinSet()) AuthState.LOCKED else AuthState.SETUP,
+            remainingAttempts = securityManager.getRemainingAttempts(),
+            isBiometricEnabled = securityManager.isBiometricEnabled()
+        )
     )
+
+    fun isBiometricEnabled(): Boolean = securityManager.isBiometricEnabled()
+
+    fun changeMpin(currentPin: String, newPin: String): Boolean {
+        return securityManager.changeMpin(currentPin, newPin)
+    }
 
     fun processIntent(intent: KeepliIntent) {
         viewModelScope.launch {
             when (intent) {
+                is KeepliIntent.SetupMpin -> {
+                    securityManager.setupMpin(intent.pin, intent.enableBiometric)
+                    _remainingAttempts.value = 3
+                    _authErrorMessage.value = null
+                    _authState.value = AuthState.UNLOCKED
+                    _sideEffectChannel.send(KeepliSideEffect.ShowSnackbar("Offline Master PIN configured! Vault unlocked."))
+                }
+                is KeepliIntent.VerifyMpin -> {
+                    when (val result = securityManager.verifyMpin(intent.pin)) {
+                        is SecurityManager.VerifyResult.Success -> {
+                            _remainingAttempts.value = 3
+                            _authErrorMessage.value = null
+                            _authState.value = AuthState.UNLOCKED
+                            _sideEffectChannel.send(KeepliSideEffect.ShowSnackbar("Vault unlocked!"))
+                        }
+                        is SecurityManager.VerifyResult.IncorrectPin -> {
+                            _remainingAttempts.value = result.remainingAttempts
+                            _authErrorMessage.value = "Incorrect PIN. ${result.remainingAttempts} attempts remaining."
+                        }
+                        is SecurityManager.VerifyResult.WipedDueToMaxFailures -> {
+                            _remainingAttempts.value = 3
+                            _authErrorMessage.value = null
+                            _authState.value = AuthState.SETUP
+                            _selectedCategory.value = "All"
+                            _sideEffectChannel.send(
+                                KeepliSideEffect.ShowSnackbar("⚠️ 3 failed attempts reached! All vault data was wiped for privacy.")
+                            )
+                        }
+                        is SecurityManager.VerifyResult.NoMpinSet -> {
+                            _authState.value = AuthState.SETUP
+                        }
+                    }
+                }
+                is KeepliIntent.BiometricAuthSuccess -> {
+                    securityManager.onBiometricAuthSuccess()
+                    _remainingAttempts.value = 3
+                    _authErrorMessage.value = null
+                    _authState.value = AuthState.UNLOCKED
+                    _sideEffectChannel.send(KeepliSideEffect.ShowSnackbar("Biometric authentication successful!"))
+                }
+                is KeepliIntent.OpenFilterSheet -> {
+                    _isFilterSheetOpen.value = true
+                }
+                is KeepliIntent.CloseFilterSheet -> {
+                    _isFilterSheetOpen.value = false
+                }
+                is KeepliIntent.OpenSecuritySettings -> {
+                    _isSecuritySettingsOpen.value = true
+                }
+                is KeepliIntent.CloseSecuritySettings -> {
+                    _isSecuritySettingsOpen.value = false
+                }
+                is KeepliIntent.ToggleBiometric -> {
+                    securityManager.setBiometricEnabled(intent.enabled)
+                    _sideEffectChannel.send(
+                        KeepliSideEffect.ShowSnackbar(
+                            if (intent.enabled) "Biometric unlock enabled" else "Biometric unlock disabled"
+                        )
+                    )
+                }
+                is KeepliIntent.ToggleCategoryFavourite -> {
+                    toggleCategoryFavouriteUseCase(intent.categoryId, intent.isFavourite)
+                }
+                is KeepliIntent.DeleteCategory -> {
+                    deleteCategoryUseCase(intent.categoryId, intent.categoryName)
+                    if (_selectedCategory.value == intent.categoryName) {
+                        _selectedCategory.value = "All"
+                    }
+                    _sideEffectChannel.send(
+                        KeepliSideEffect.ShowSnackbar("Folder '${intent.categoryName}' deleted. Notes moved to General.")
+                    )
+                }
+                is KeepliIntent.WipeVault -> {
+                    securityManager.wipeAllVaultData()
+                    _authState.value = AuthState.SETUP
+                    _selectedCategory.value = "All"
+                    _sideEffectChannel.send(KeepliSideEffect.ShowSnackbar("Vault wiped successfully."))
+                }
                 is KeepliIntent.AddItem -> {
                     addKvItemUseCase(intent.key, intent.value, intent.category, intent.isSecured)
                     _sideEffectChannel.send(KeepliSideEffect.ShowSnackbar("Item saved to ${intent.category.ifBlank { "General" }}"))
@@ -99,6 +236,9 @@ class KeepliViewModel @Inject constructor(
                 }
                 is KeepliIntent.SelectCategory -> {
                     _selectedCategory.value = intent.categoryName
+                    if (intent.categoryName != "All") {
+                        recordCategoryAccessUseCase(intent.categoryName)
+                    }
                 }
                 is KeepliIntent.AddCategory -> {
                     addCategoryUseCase(intent.categoryName)

@@ -1,6 +1,7 @@
 package com.keepli.android.data.repository
 
 import com.keepli.android.data.local.CategoryDao
+import com.keepli.android.data.local.CategoryEntity
 import com.keepli.android.data.mapper.toDomain
 import com.keepli.android.data.mapper.toEntity
 import com.keepli.android.domain.model.Category
@@ -22,5 +23,29 @@ class CategoryRepositoryImpl @Inject constructor(
 
     override suspend fun deleteCategory(categoryId: String) {
         categoryDao.deleteCategory(categoryId)
+    }
+
+    override suspend fun deleteCategoryByName(categoryName: String) {
+        categoryDao.deleteCategoryByName(categoryName)
+    }
+
+    override suspend fun toggleFavourite(categoryId: String, isFavourite: Boolean) {
+        categoryDao.updateFavourite(categoryId, isFavourite)
+    }
+
+    override suspend fun recordCategoryAccess(categoryName: String) {
+        categoryDao.updateLastAccessedByName(categoryName, System.currentTimeMillis())
+    }
+
+    override suspend fun resetDefaultCategories() {
+        categoryDao.deleteAllCategories()
+        val defaultCategories = listOf(
+            CategoryEntity(id = "cat_gen", name = "General", isDefault = true),
+            CategoryEntity(id = "cat_pers", name = "Personal", isDefault = false),
+            CategoryEntity(id = "cat_work", name = "Work", isDefault = false),
+            CategoryEntity(id = "cat_pass", name = "Passwords", isDefault = false),
+            CategoryEntity(id = "cat_fin", name = "Finance", isDefault = false)
+        )
+        categoryDao.insertCategories(defaultCategories)
     }
 }

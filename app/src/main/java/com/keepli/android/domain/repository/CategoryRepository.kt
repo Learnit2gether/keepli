@@ -7,4 +7,8 @@ interface CategoryRepository {
     fun getCategories(): Flow<List<Category>>
     suspend fun insertCategory(category: Category)
     suspend fun deleteCategory(categoryId: String)
+    suspend fun deleteCategoryByName(categoryName: String)
+    suspend fun toggleFavourite(categoryId: String, isFavourite: Boolean)
+    suspend fun recordCategoryAccess(categoryName: String)
+    suspend fun resetDefaultCategories()
 }

@@ -7,5 +7,7 @@ import androidx.room.PrimaryKey
 data class CategoryEntity(
     @PrimaryKey val id: String,
     val name: String,
-    val isDefault: Boolean
+    val isDefault: Boolean,
+    val isFavourite: Boolean = false,
+    val lastAccessedAt: Long = 0L
 )

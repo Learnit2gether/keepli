@@ -33,7 +33,8 @@ object DatabaseModule {
             context,
             KeepliDatabase::class.java,
             "keepli_db"
-        ).addCallback(object : RoomDatabase.Callback() {
+        ).fallbackToDestructiveMigration(dropAllTables = true)
+        .addCallback(object : RoomDatabase.Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
                 CoroutineScope(Dispatchers.IO).launch {

@@ -10,4 +10,8 @@ interface KvRepository {
     suspend fun updateItem(item: KvItem)
     suspend fun deleteItem(itemId: String)
     suspend fun moveItemCategory(itemId: String, newCategory: String)
+    suspend fun reassignCategory(oldCategory: String, newCategory: String)
+    suspend fun deleteAllItems()
+    suspend fun getItemCountByCategory(category: String): Int
+    suspend fun getTotalItemCount(): Int
 }

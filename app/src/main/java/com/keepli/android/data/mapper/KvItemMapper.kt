@@ -26,11 +26,15 @@ fun KvItem.toEntity() = KvItemEntity(
 fun CategoryEntity.toDomain() = Category(
     id = id,
     name = name,
-    isDefault = isDefault
+    isDefault = isDefault,
+    isFavourite = isFavourite,
+    lastAccessedAt = lastAccessedAt
 )
 
 fun Category.toEntity() = CategoryEntity(
     id = id,
     name = name,
-    isDefault = isDefault
+    isDefault = isDefault,
+    isFavourite = isFavourite,
+    lastAccessedAt = lastAccessedAt
 )

@@ -26,4 +26,16 @@ interface KvDao {
 
     @Query("UPDATE kv_items SET category = :newCategory WHERE id = :id")
     suspend fun moveItemCategory(id: String, newCategory: String): Int
+
+    @Query("UPDATE kv_items SET category = :newCategory WHERE category = :oldCategory")
+    suspend fun reassignCategory(oldCategory: String, newCategory: String): Int
+
+    @Query("DELETE FROM kv_items")
+    suspend fun deleteAllItems(): Int
+
+    @Query("SELECT COUNT(*) FROM kv_items WHERE category = :category")
+    suspend fun getItemCountByCategory(category: String): Int
+
+    @Query("SELECT COUNT(*) FROM kv_items")
+    suspend fun getTotalItemCount(): Int
 }
